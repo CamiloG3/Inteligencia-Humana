@@ -1,12 +1,11 @@
-import { useState, type FormEvent } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { useEffect, useState, type FormEvent } from 'react';
+import { Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { useRepositories } from '@/application/RepositoriesContext';
 import { useSession } from '@/application/SessionContext';
 import { useAction } from '@/application/useAsync';
 import { useCatalog } from '@/application/useCatalog';
-import { isInstitutionalEmail } from '@/domain/rules';
-import { usingMock } from '@/infrastructure/container';
-import { DEMO_EMAIL } from '@/infrastructure/mock/seed';
 import { Button, Notice, SelectField, TextField } from '@/ui/components/controls';
+import { GoogleSignInButton } from '@/ui/components/GoogleSignInButton';
 import s from './AuthPages.module.css';
 
 const FACULTIES = [
@@ -21,89 +20,103 @@ function useReturnTo() {
 }
 
 export function LoginPage() {
-  const { login } = useSession();
+  const { signInWithGoogle, demoSignIn } = useSession();
+  const { identity } = useRepositories();
   const navigate = useNavigate();
   const returnTo = useReturnTo();
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const action = useAction(login);
+  const google = useAction(signInWithGoogle);
+  const demo = useAction(demoSignIn ?? (async () => { throw new Error('Sin demo.'); }));
+  const [loadError, setLoadError] = useState<string | null>(null);
 
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    if ((await action.run(email, password)).ok) navigate(returnTo, { replace: true });
+  const onCredential = async (credential: string) => {
+    setLoadError(null);
+    const r = await google.run(credential);
+    if (!r.ok) return;
+    if (r.value.status === 'signed-in') navigate(returnTo, { replace: true });
+    else navigate('/registro', { replace: true, state: { from: returnTo } });
   };
-  const demo = async () => {
-    if ((await action.run(DEMO_EMAIL, 'demo')).ok) navigate(returnTo, { replace: true });
-  };
+
+  // Solo en desarrollo con datos de ejemplo: permite probar el flujo sin un ID de cliente real.
+  useEffect(() => {
+    if (!import.meta.env.DEV || !demoSignIn) return;
+    const fn = (e: Event) => { void onCredential((e as CustomEvent<string>).detail); };
+    window.addEventListener('ih:test-google-credential', fn);
+    return () => window.removeEventListener('ih:test-google-credential', fn);
+  });
+
+  const error = google.error ?? loadError ?? demo.error;
+  const pending = google.pending || demo.pending;
 
   return (
     <div className={`container ${s.page}`}>
-      <form className={s.card} onSubmit={submit}>
+      <div className={s.card}>
         <h1 className={s.title}>Ingresar</h1>
-        <TextField label="Correo institucional" type="email" autoComplete="email" required
-          value={email} onChange={(e) => setEmail(e.target.value)} placeholder="usuario@unal.edu.co" />
-        <TextField label="Contraseña" type="password" autoComplete="current-password" required
-          value={password} onChange={(e) => setPassword(e.target.value)} />
-        {action.error ? <Notice tone="error">{action.error}</Notice> : null}
-        <Button type="submit" tone="primary" block disabled={action.pending}>
-          {action.pending ? 'Ingresando…' : 'Ingresar'}
-        </Button>
-        <p className={s.alt}>¿Primera vez? <Link to="/registro">Crea tu cuenta</Link></p>
-        {usingMock ? (
+        <p className={s.lede}>
+          Con tu cuenta de la Nacional, la misma de tu correo @unal.edu.co. No creas otra contraseña.
+        </p>
+
+        {identity.enabled ? (
+          <GoogleSignInButton onCredential={onCredential} onError={setLoadError} />
+        ) : (
+          <Notice>El ingreso con Google todavía no está activo en esta versión de prueba. Usa la cuenta de demostración.</Notice>
+        )}
+        {pending ? <p className={s.status} role="status">Ingresando…</p> : null}
+        {error ? <Notice tone="error">{error}</Notice> : null}
+
+        <p className={s.fine}>
+          La primera vez te pediremos autorización para tratar tus datos (Ley 1581 de 2012) y qué te interesa aprender.
+        </p>
+
+        {demoSignIn ? (
           <div className={s.demo}>
             <p>Modo demostración: los datos viven en este navegador.</p>
-            <Button tone="ghost" size="small" onClick={demo} disabled={action.pending}>Entrar como Valeria (demo)</Button>
+            <Button tone="ghost" size="small" disabled={pending}
+              onClick={async () => { if ((await demo.run()).ok) navigate(returnTo, { replace: true }); }}>
+              Entrar como Valeria (demo)
+            </Button>
           </div>
         ) : null}
-      </form>
+      </div>
     </div>
   );
 }
 
+/** Primera vez con Google: completar perfil y dar consentimiento. */
 export function RegisterPage() {
-  const { register } = useSession();
+  const { pendingSignUp, completeSignUp } = useSession();
   const { categories } = useCatalog();
   const navigate = useNavigate();
-  const [form, setForm] = useState({ fullName: '', email: '', password: '', faculty: '' });
+  const returnTo = useReturnTo();
+  const [fullName, setFullName] = useState(pendingSignUp?.fullName ?? '');
+  const [faculty, setFaculty] = useState('');
   const [interests, setInterests] = useState<string[]>([]);
   const [consent, setConsent] = useState(false);
   const [touched, setTouched] = useState(false);
-  const action = useAction(register);
+  const action = useAction(completeSignUp);
 
-  const errors = {
-    fullName: form.fullName.trim().length < 3 ? 'Escribe tu nombre completo.' : undefined,
-    email: !isInstitutionalEmail(form.email) ? 'Usa tu correo @unal.edu.co.' : undefined,
-    password: form.password.length < 8 ? 'Usa al menos 8 caracteres.' : undefined,
-  };
-  const hasErrors = Object.values(errors).some(Boolean);
+  if (!pendingSignUp) return <Navigate to="/ingresar" replace />;
+
+  const nameError = fullName.trim().length < 3 ? 'Escribe tu nombre completo.' : undefined;
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setTouched(true);
-    if (hasErrors || !consent) return;
-    const r = await action.run({
-      fullName: form.fullName, institutionalEmail: form.email, password: form.password,
-      faculty: form.faculty || undefined, interestCategoryIds: interests, consent,
-    });
-    if (r.ok) navigate('/cartelera', { replace: true });
+    if (nameError || !consent) return;
+    const r = await action.run({ fullName, faculty: faculty || undefined, interestCategoryIds: interests, consent });
+    if (r.ok) navigate(returnTo, { replace: true });
   };
 
   return (
     <div className={`container ${s.page}`}>
       <form className={s.card} onSubmit={submit} noValidate>
         <h1 className={s.title}>Crea tu cuenta</h1>
-        <p className={s.lede}>Una sola cuenta para pedir tutorías y, si quieres, darlas.</p>
-        <TextField label="Nombre completo" autoComplete="name" value={form.fullName}
-          error={touched ? errors.fullName : undefined}
-          onChange={(e) => setForm({ ...form, fullName: e.target.value })} />
-        <TextField label="Correo institucional" type="email" autoComplete="email" value={form.email}
-          placeholder="usuario@unal.edu.co" error={touched ? errors.email : undefined}
-          onChange={(e) => setForm({ ...form, email: e.target.value })} />
-        <TextField label="Contraseña" type="password" autoComplete="new-password" value={form.password}
-          hint="Mínimo 8 caracteres." error={touched ? errors.password : undefined}
-          onChange={(e) => setForm({ ...form, password: e.target.value })} />
-        <SelectField label="Facultad (opcional)" value={form.faculty}
-          onChange={(e) => setForm({ ...form, faculty: e.target.value })}>
+        <p className={s.lede}>
+          Entraste como <strong>{pendingSignUp.institutionalEmail}</strong>. Una sola cuenta para pedir tutorías y, si quieres, darlas.
+        </p>
+        <TextField label="Nombre completo" autoComplete="name" value={fullName}
+          hint="Así te verán tutores y estudiantes." error={touched ? nameError : undefined}
+          onChange={(e) => setFullName(e.target.value)} />
+        <SelectField label="Facultad (opcional)" value={faculty} onChange={(e) => setFaculty(e.target.value)}>
           <option value="">Prefiero no decirlo</option>
           {FACULTIES.map((f) => <option key={f}>{f}</option>)}
         </SelectField>
@@ -123,7 +136,7 @@ export function RegisterPage() {
           <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
           <span>
             Autorizo el tratamiento de mis datos personales para usar la plataforma, según la Ley 1581 de 2012.
-            Solo se comparten con las personas con quienes agende una tutoría.
+            Mi nombre y correo solo se comparten con las personas con quienes agende una tutoría.
           </span>
         </label>
         {touched && !consent ? <Notice tone="error">Para crear la cuenta necesitamos tu autorización.</Notice> : null}
@@ -132,7 +145,6 @@ export function RegisterPage() {
         <Button type="submit" tone="primary" block disabled={action.pending}>
           {action.pending ? 'Creando cuenta…' : 'Crear cuenta'}
         </Button>
-        <p className={s.alt}>¿Ya tienes cuenta? <Link to="/ingresar">Ingresa</Link></p>
       </form>
     </div>
   );

@@ -5,11 +5,11 @@
  * modelo relacional. Es el contrato propuesto para el equipo de backend.
  */
 import type { Account, PostResponseView, PostView, PublicAccount, SessionView, TutorProfile } from '@/domain/types';
-import type { Repositories } from '@/domain/ports';
+import type { DataRepositories, SignInResult } from '@/domain/ports';
 import { toDate } from '@/domain/rules';
 import { createHttpClient, tokens } from './httpClient';
 
-export function createHttpRepositories(baseUrl: string): Repositories {
+export function createHttpRepositories(baseUrl: string): DataRepositories {
   const http = createHttpClient(baseUrl);
   const qs = (o: object) => {
     const p = new URLSearchParams();
@@ -21,12 +21,22 @@ export function createHttpRepositories(baseUrl: string): Repositories {
   return {
     auth: {
       currentAccount: async () => (tokens.access ? http.get<Account>('/accounts/me/').catch(() => null) : null),
-      login: async (email, password) => {
-        const t = await http.post<{ access: string; refresh: string }>('/auth/token/', { email, password });
-        tokens.set(t.access, t.refresh);
-        return http.get<Account>('/accounts/me/');
+      /**
+       * POST /auth/google/ { credential } — el backend verifica el ID token con google-auth,
+       * exige hd == "unal.edu.co" y responde tokens JWT, o pide completar el registro.
+       */
+      signInWithGoogle: async (credential): Promise<SignInResult> => {
+        const r = await http.post<
+          | { access: string; refresh: string }
+          | { signUpRequired: true; signUpToken: string; fullName: string; institutionalEmail: string }
+        >('/auth/google/', { credential });
+        if ('signUpRequired' in r) {
+          return { status: 'needs-sign-up', signUpToken: r.signUpToken, fullName: r.fullName, institutionalEmail: r.institutionalEmail };
+        }
+        tokens.set(r.access, r.refresh);
+        return { status: 'signed-in', account: await http.get<Account>('/accounts/me/') };
       },
-      register: async (input) => {
+      completeSignUp: async (input) => {
         const t = await http.post<{ access: string; refresh: string }>('/accounts/register/', input);
         tokens.set(t.access, t.refresh);
         return http.get<Account>('/accounts/me/');

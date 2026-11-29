@@ -37,3 +37,6 @@
   font-size: var(--t-14);
   color: var(--ink-soft);
 }
+
+.status { text-align: center; font-size: var(--t-14); color: var(--ink-soft); }
+.fine { font-size: var(--t-14); color: var(--ink-soft); line-height: 1.45; }

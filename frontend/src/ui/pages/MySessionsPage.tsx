@@ -4,6 +4,8 @@ import { useRepositories } from '@/application/RepositoriesContext';
 import { useSession } from '@/application/SessionContext';
 import { useAction, useAsync } from '@/application/useAsync';
 import type { PostStatus, ResponseStatus, SessionView } from '@/domain/types';
+import { sessionToEvent } from '@/domain/calendar';
+import { CalendarActions, appUrl } from '@/ui/components/CalendarActions';
 import { Button, ButtonLink, Notice } from '@/ui/components/controls';
 import { firstName, formatCOP, formatRange, modalityLabel, postTypeLabel } from '@/ui/lib/format';
 import s from './MySessionsPage.module.css';
@@ -114,8 +116,9 @@ export function MySessionsPage() {
 
 function AgendaItem({ session, onChange }: { session: SessionView; onChange(): void }) {
   const { account } = useSession();
-  const { sessions } = useRepositories();
+  const { sessions, calendar } = useRepositories();
   const cancel = useAction(sessions.cancel);
+  const inCalendar = !!calendar.syncedLink(session.id);
   const [asking, setAsking] = useState(false);
   const p = session.post;
   const d = new Date(p.startsAt);
@@ -139,13 +142,23 @@ function AgendaItem({ session, onChange }: { session: SessionView; onChange(): v
             ? (others.length ? `Con ${others.join(', ')}.` : 'Aún sin inscritos.')
             : `Con ${others.join(', ')}. ${formatCOP(p.price)}.`}
         </p>
+        <CalendarActions session={session} />
         {cancel.error ? <Notice tone="error">{cancel.error}</Notice> : null}
         {asking ? (
           <div className={s.confirm}>
-            <p>Se avisará a {others.join(', ') || 'los participantes'} y el horario quedará libre.</p>
+            <p>
+              Se avisará a {others.join(', ') || 'los participantes'} y el horario quedará libre.
+              {inCalendar ? ' También se quita de Google Calendar.' : ''}
+            </p>
             <div className={s.row}>
               <Button tone="danger" size="small" disabled={cancel.pending}
-                onClick={async () => { if ((await cancel.run(account!.id, session.id)).ok) onChange(); }}>
+                onClick={async () => {
+                  if (!(await cancel.run(account!.id, session.id)).ok) return;
+                  if (inCalendar) {
+                    await calendar.removeEvent(sessionToEvent(session, appUrl()), account!.institutionalEmail).catch(() => false);
+                  }
+                  onChange();
+                }}>
                 Cancelar tutoría
               </Button>
               <Button tone="ghost" size="small" onClick={() => setAsking(false)}>Mantenerla</Button>

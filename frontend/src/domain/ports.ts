@@ -8,11 +8,20 @@ import type {
   SessionView, Subject, TutorProfile, PublicAccount,
 } from './types';
 import type { PostDraft } from './rules';
+import type { CalendarEvent } from './calendar';
 
-export interface RegisterInput {
+/**
+ * La Nacional autentica con Google Workspace (@unal.edu.co), así que no hay contraseñas propias.
+ * El front recibe un ID token de Google ("credential") y el backend lo verifica.
+ */
+export type SignInResult =
+  | { status: 'signed-in'; account: Account }
+  /** Primera vez: falta el consentimiento (Ley 1581) y completar el perfil. */
+  | { status: 'needs-sign-up'; signUpToken: string; fullName: string; institutionalEmail: string };
+
+export interface SignUpInput {
+  signUpToken: string;
   fullName: string;
-  institutionalEmail: string;
-  password: string;
   faculty?: string;
   interestCategoryIds: ID[];
   consent: boolean;
@@ -20,9 +29,34 @@ export interface RegisterInput {
 
 export interface AuthRepository {
   currentAccount(): Promise<Account | null>;
-  login(email: string, password: string): Promise<Account>;
-  register(input: RegisterInput): Promise<Account>;
+  signInWithGoogle(credential: string): Promise<SignInResult>;
+  completeSignUp(input: SignUpInput): Promise<Account>;
+  /** Solo existe con los datos de ejemplo. */
+  demoSignIn?(): Promise<Account>;
   logout(): Promise<void>;
+}
+
+/** Botón oficial "Continuar con Google" (Google Identity Services). */
+export interface IdentityProvider {
+  readonly enabled: boolean;
+  /** Dibuja el botón dentro de `el`. Devuelve una función para limpiarlo. */
+  mountButton(el: HTMLElement, onCredential: (credential: string) => void, onError: (message: string) => void): Promise<() => void>;
+}
+
+export type CalendarSyncResult = { status: 'created' | 'updated' | 'already-there'; link?: string; meetLink?: string };
+
+/** Calendario del usuario (Google Calendar). */
+export interface CalendarPort {
+  readonly enabled: boolean;
+  /**
+   * Crea o actualiza el evento e invita a los demás participantes.
+   * Debe llamarse directo desde un clic: puede abrir la ventana de permisos de Google.
+   */
+  addEvent(event: CalendarEvent, loginHint?: string): Promise<CalendarSyncResult>;
+  /** Borra el evento si este navegador lo había sincronizado. Devuelve si lo borró. */
+  removeEvent(event: Pick<CalendarEvent, 'id' | 'sessionId'>, loginHint?: string): Promise<boolean>;
+  /** Enlace al evento si este navegador ya lo sincronizó. */
+  syncedLink(sessionId: string): string | null;
 }
 
 export interface CatalogRepository {
@@ -60,4 +94,10 @@ export interface Repositories {
   posts: PostRepository;
   sessions: SessionRepository;
   profiles: ProfileRepository;
+  /** Servicios externos: viven aquí para inyectarlos igual que los repositorios. */
+  identity: IdentityProvider;
+  calendar: CalendarPort;
 }
+
+/** Lo que implementan el mock y el cliente HTTP (los datos propios de la plataforma). */
+export type DataRepositories = Omit<Repositories, 'identity' | 'calendar'>;

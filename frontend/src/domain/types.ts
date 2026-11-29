@@ -126,9 +126,14 @@ export interface PostResponseView extends PostResponse {
   responder: PublicAccount;
 }
 
+/** Con quién es la tutoría. El correo se comparte solo entre participantes (Ley 1581). */
+export interface SessionCounterpart extends PublicAccount {
+  institutionalEmail: string;
+}
+
 export interface SessionView extends TutoringSession {
   post: PostView;
-  counterparts: PublicAccount[];
+  counterparts: SessionCounterpart[];
   myRole: ParticipantRole;
 }
 

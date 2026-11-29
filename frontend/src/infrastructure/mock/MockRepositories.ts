@@ -7,9 +7,10 @@ import type {
   Account, ID, Post, PostFilters, PostResponseView, PostView, PublicAccount,
   SessionView, TutoringSession,
 } from '@/domain/types';
-import type { Repositories, RegisterInput } from '@/domain/ports';
+import type { DataRepositories, SignInResult, SignUpInput } from '@/domain/ports';
 import { DomainError, canRespond, isInstitutionalEmail, overlaps, toDate, validatePostDraft, type PostDraft } from '@/domain/rules';
-import { buildSeed, type MockDb } from './seed';
+import { decodeJwtPayload, type GoogleIdClaims } from '@/infrastructure/google/gis';
+import { DEMO_EMAIL, buildSeed, type MockDb } from './seed';
 
 const STORAGE_KEY = 'ih-mock-db-v1';
 const LATENCY_MS = 220;
@@ -26,8 +27,10 @@ export function resetMockDb(): void {
   try { localStorage.removeItem(STORAGE_KEY); } catch { /* noop */ }
 }
 
-export function createMockRepositories(): Repositories {
+export function createMockRepositories(): DataRepositories {
   const db = load();
+  /** Primeras veces con Google pendientes de consentimiento (solo en memoria). */
+  const pendingSignUps = new Map<string, { fullName: string; email: string }>();
 
   const save = () => {
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(db)); } catch { /* noop */ }
@@ -104,31 +107,50 @@ export function createMockRepositories(): Repositories {
       async currentAccount() {
         return delay(db.currentAccountId ? account(db.currentAccountId) : null);
       },
-      async login(email, password) {
-        const a = db.accounts.find((x) => x.institutionalEmail === email.trim().toLowerCase());
-        if (!a || password.length < 1) {
-          throw new DomainError('BAD_CREDENTIALS', 'El correo o la contraseña no coinciden.');
+      /**
+       * El mock confía en el contenido del ID token sin verificar la firma de Google.
+       * El backend real DEBE verificarlo (google-auth: id_token.verify_oauth2_token) y revisar `hd`.
+       */
+      async signInWithGoogle(credential): Promise<SignInResult> {
+        let claims: GoogleIdClaims;
+        try { claims = decodeJwtPayload<GoogleIdClaims>(credential); } catch {
+          throw new DomainError('BAD_TOKEN', 'Google no devolvió una sesión válida. Intenta de nuevo.');
         }
-        db.currentAccountId = a.id; save();
-        return delay(a);
+        const email = claims.email.trim().toLowerCase();
+        if (claims.hd !== 'unal.edu.co' || !isInstitutionalEmail(email)) {
+          throw new DomainError('EMAIL_DOMAIN', `${email} no es una cuenta de la Nacional. Ingresa con tu correo @unal.edu.co.`);
+        }
+        const found = db.accounts.find((x) => x.institutionalEmail === email);
+        if (found) {
+          db.currentAccountId = found.id; save();
+          return delay({ status: 'signed-in', account: found });
+        }
+        const signUpToken = nextId('signup');
+        const fullName = claims.name ?? [claims.given_name, claims.family_name].filter(Boolean).join(' ');
+        pendingSignUps.set(signUpToken, { fullName, email });
+        return delay({ status: 'needs-sign-up', signUpToken, fullName, institutionalEmail: email });
       },
-      async register(input: RegisterInput) {
-        const email = input.institutionalEmail.trim().toLowerCase();
-        if (!isInstitutionalEmail(email)) {
-          throw new DomainError('EMAIL_DOMAIN', 'Usa tu correo institucional @unal.edu.co.');
-        }
-        if (db.accounts.some((a) => a.institutionalEmail === email)) {
-          throw new DomainError('EMAIL_TAKEN', 'Ya existe una cuenta con ese correo. Ingresa con él.');
-        }
+      async completeSignUp(input: SignUpInput) {
+        const pending = pendingSignUps.get(input.signUpToken);
+        if (!pending) throw new DomainError('SIGN_UP_EXPIRED', 'Vuelve a ingresar con Google para crear tu cuenta.');
         if (!input.consent) {
           throw new DomainError('CONSENT', 'Necesitamos tu autorización de tratamiento de datos para crear la cuenta.');
         }
+        if (db.accounts.some((a) => a.institutionalEmail === pending.email)) {
+          throw new DomainError('EMAIL_TAKEN', 'Ya existe una cuenta con ese correo. Ingresa con Google.');
+        }
         const a: Account = {
-          id: nextId('a'), fullName: input.fullName.trim(), institutionalEmail: email,
+          id: nextId('a'), fullName: input.fullName.trim() || pending.fullName, institutionalEmail: pending.email,
           faculty: input.faculty, activeRole: 'LEARNER', interestCategoryIds: input.interestCategoryIds,
           createdAt: now(),
         };
         db.accounts.push(a);
+        pendingSignUps.delete(input.signUpToken);
+        db.currentAccountId = a.id; save();
+        return delay(a);
+      },
+      async demoSignIn() {
+        const a = db.accounts.find((x) => x.institutionalEmail === DEMO_EMAIL)!;
         db.currentAccountId = a.id; save();
         return delay(a);
       },
@@ -266,7 +288,10 @@ export function createMockRepositories(): Repositories {
             const me = s.participants.find((p) => p.accountId === accountId)!;
             const counterparts = s.participants
               .filter((p) => p.accountId !== accountId && (me.role === 'LEARNER' ? p.role === 'TUTOR' : true))
-              .map((p) => toPublic(account(p.accountId)));
+              .map((p) => {
+                const a = account(p.accountId);
+                return { ...toPublic(a), institutionalEmail: a.institutionalEmail };
+              });
             return { ...s, post: viewPost(getPost(s.postId)), counterparts, myRole: me.role };
           })
           .sort((a, b) => a.post.startsAt.localeCompare(b.post.startsAt));

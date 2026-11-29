@@ -158,7 +158,7 @@ function MyResponsePanel({ post, response, onChange }: { post: PostView; respons
         <p className={s.muted}>{firstName(post.author.fullName)} aún no elige. Te avisaremos en Mis tutorías.</p>
       ) : null}
       {response.status === 'ACCEPTED' ? (
-        <p className={s.muted}>La tutoría quedó agendada. Encuéntrala en <Link to="/mis-tutorias">Mis tutorías</Link>.</p>
+        <p className={s.muted}>La tutoría quedó agendada. En <Link to="/mis-tutorias">Mis tutorías</Link> puedes llevarla a tu Google Calendar.</p>
       ) : null}
       <Conditions post={post} />
       {response.message ? <blockquote className={s.quote}>{response.message}</blockquote> : null}
@@ -236,7 +236,7 @@ function AuthorPanel({ post, responses, onChange }: { post: PostView; responses:
 
       {accept.error ? <Notice tone="error">{accept.error}</Notice> : null}
       {accepted && !isOffer ? (
-        <Notice tone="success">Tutoría agendada. La verás en <Link to="/mis-tutorias">Mis tutorías</Link>.</Notice>
+        <Notice tone="success">Tutoría agendada. En <Link to="/mis-tutorias">Mis tutorías</Link> puedes llevarla a tu Google Calendar e invitar a quien elegiste.</Notice>
       ) : null}
 
       {post.status === 'OPEN' ? (

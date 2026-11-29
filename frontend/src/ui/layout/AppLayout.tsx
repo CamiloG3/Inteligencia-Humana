@@ -54,8 +54,7 @@ export function AppLayout() {
               </>
             ) : (
               <>
-                <NavLink to="/ingresar" className={s.plain}>Ingresar</NavLink>
-                <ButtonLink to="/registro" tone="primary" size="small">Crear cuenta</ButtonLink>
+                <ButtonLink to="/ingresar" tone="primary" size="small">Ingresar</ButtonLink>
               </>
             )}
           </div>

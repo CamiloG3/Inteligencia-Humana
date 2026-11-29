@@ -1,13 +1,19 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { Account } from '@/domain/types';
-import type { RegisterInput } from '@/domain/ports';
+import type { SignInResult, SignUpInput } from '@/domain/ports';
 import { useRepositories } from './RepositoriesContext';
+
+/** Datos de Google de alguien que entra por primera vez y aún no acepta el tratamiento de datos. */
+export type PendingSignUp = Extract<SignInResult, { status: 'needs-sign-up' }>;
 
 interface SessionState {
   account: Account | null;
   loading: boolean;
-  login(email: string, password: string): Promise<Account>;
-  register(input: RegisterInput): Promise<Account>;
+  pendingSignUp: PendingSignUp | null;
+  signInWithGoogle(credential: string): Promise<SignInResult>;
+  completeSignUp(input: Omit<SignUpInput, 'signUpToken'>): Promise<Account>;
+  /** Solo con datos de ejemplo. */
+  demoSignIn: (() => Promise<Account>) | null;
   logout(): Promise<void>;
   /** Reemplaza la cuenta en memoria tras editar perfil o rol. */
   setAccount(a: Account): void;
@@ -18,6 +24,7 @@ const Ctx = createContext<SessionState | null>(null);
 export function SessionProvider({ children }: { children: ReactNode }) {
   const { auth } = useRepositories();
   const [account, setAccount] = useState<Account | null>(null);
+  const [pendingSignUp, setPending] = useState<PendingSignUp | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -26,16 +33,29 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return () => { alive = false; };
   }, [auth]);
 
-  const login = useCallback(async (e: string, p: string) => {
-    const a = await auth.login(e, p); setAccount(a); return a;
+  const signInWithGoogle = useCallback(async (credential: string) => {
+    const r = await auth.signInWithGoogle(credential);
+    if (r.status === 'signed-in') { setAccount(r.account); setPending(null); } else setPending(r);
+    return r;
   }, [auth]);
-  const register = useCallback(async (i: RegisterInput) => {
-    const a = await auth.register(i); setAccount(a); return a;
-  }, [auth]);
-  const logout = useCallback(async () => { await auth.logout(); setAccount(null); }, [auth]);
 
-  const value = useMemo(() => ({ account, loading, login, register, logout, setAccount }),
-    [account, loading, login, register, logout]);
+  const completeSignUp = useCallback(async (input: Omit<SignUpInput, 'signUpToken'>) => {
+    if (!pendingSignUp) throw new Error('Vuelve a ingresar con Google para crear tu cuenta.');
+    const a = await auth.completeSignUp({ ...input, signUpToken: pendingSignUp.signUpToken });
+    setAccount(a); setPending(null);
+    return a;
+  }, [auth, pendingSignUp]);
+
+  const demoSignIn = useMemo(() => {
+    const fn = auth.demoSignIn?.bind(auth);
+    return fn ? async () => { const a = await fn(); setAccount(a); return a; } : null;
+  }, [auth]);
+
+  const logout = useCallback(async () => { await auth.logout(); setAccount(null); setPending(null); }, [auth]);
+
+  const value = useMemo(() => ({
+    account, loading, pendingSignUp, signInWithGoogle, completeSignUp, demoSignIn, logout, setAccount,
+  }), [account, loading, pendingSignUp, signInWithGoogle, completeSignUp, demoSignIn, logout]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

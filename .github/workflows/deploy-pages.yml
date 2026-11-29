@@ -35,6 +35,8 @@ jobs:
         run: npm run build
         env:
           VITE_BASE: /${{ github.event.repository.name }}/
+          # ID de cliente OAuth de Google (público). Variable del repositorio; si no existe, se oculta Google.
+          VITE_GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
       # GitHub Pages no conoce las rutas de React: sirve 404.html y el router resuelve.
       - run: cp dist/index.html dist/404.html
       - uses: actions/upload-pages-artifact@v3
