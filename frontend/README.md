@@ -18,6 +18,12 @@ Para reiniciar los datos: borra la clave `ih-mock-db-v1` del localStorage.
 Cuando el backend Django esté listo, copia `.env.example` a `.env` y define
 `VITE_API_URL=http://localhost:8000/api`.
 
+## Versión publicada
+
+https://camilog3.github.io/Inteligencia-Humana/ — se actualiza sola con cada push que toque
+`frontend/` (flujo `.github/workflows/deploy-pages.yml`). Usa los datos de ejemplo: cada visitante
+tiene su propia copia en su navegador.
+
 ## Flujo funcional
 
 Se toma el modelo relacional del Workshop 2, que unifica las dos ideas del proyecto:
