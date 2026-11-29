@@ -14,6 +14,7 @@ import { DEMO_EMAIL, buildSeed, type MockDb } from './seed';
 
 const STORAGE_KEY = 'ih-mock-db-v1';
 const LATENCY_MS = 220;
+const SEED_ACCOUNT_IDS = new Set(buildSeed().accounts.map((a) => a.id));
 
 function load(): MockDb {
   try {
@@ -290,7 +291,9 @@ export function createMockRepositories(): DataRepositories {
               .filter((p) => p.accountId !== accountId && (me.role === 'LEARNER' ? p.role === 'TUTOR' : true))
               .map((p) => {
                 const a = account(p.accountId);
-                return { ...toPublic(a), institutionalEmail: a.institutionalEmail };
+                // Las cuentas de ejemplo tienen correos inventados que podrían ser de personas reales:
+                // nunca se exponen, así Google Calendar no les manda invitaciones.
+                return { ...toPublic(a), institutionalEmail: SEED_ACCOUNT_IDS.has(a.id) ? '' : a.institutionalEmail };
               });
             return { ...s, post: viewPost(getPost(s.postId)), counterparts, myRole: me.role };
           })

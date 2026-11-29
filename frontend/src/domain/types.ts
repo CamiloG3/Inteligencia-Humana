@@ -128,6 +128,7 @@ export interface PostResponseView extends PostResponse {
 
 /** Con quién es la tutoría. El correo se comparte solo entre participantes (Ley 1581). */
 export interface SessionCounterpart extends PublicAccount {
+  /** Vacío si no se puede invitar (p. ej. cuentas de ejemplo). */
   institutionalEmail: string;
 }
 

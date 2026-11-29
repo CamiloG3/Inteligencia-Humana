@@ -24,7 +24,8 @@ export function CalendarActions({ session }: { session: SessionView }) {
   const [link, setLink] = useState(() => calendar.syncedLink(session.id));
   const [result, setResult] = useState<CalendarSyncResult | null>(null);
   const add = useAction(calendar.addEvent);
-  const names = joinNames(session.counterparts.map((c) => firstName(c.fullName)));
+  // Solo se nombra a quien de verdad recibe la invitación.
+  const names = joinNames(session.counterparts.filter((c) => c.institutionalEmail).map((c) => firstName(c.fullName)));
   const teaching = session.myRole === 'TUTOR';
 
   const downloadIcs = () => {
