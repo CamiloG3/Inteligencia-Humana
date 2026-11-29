@@ -28,7 +28,10 @@ const router = createBrowserRouter([
       { path: '*', element: <NotFoundPage /> },
     ],
   },
-]);
+], {
+  // Permite servir la app bajo una subruta (GitHub Pages: /Inteligencia-Humana/).
+  basename: import.meta.env.BASE_URL.replace(/\/$/, '') || '/',
+});
 
 export function App() {
   return (
