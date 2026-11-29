@@ -128,6 +128,10 @@ Implementado en `src/infrastructure/http/HttpRepositories.ts`. Errores: `{ "code
 | GET | `/responses/mine/` | Mis postulaciones |
 | GET | `/sessions/mine/`, POST `/sessions/:id/cancel/` | Agenda (cada `counterpart` incluye `institutional_email` para invitar en Calendar) |
 
+La búsqueda (`text`) no distingue tildes, mayúsculas ni orden de palabras (`domain/search.ts`):
+"calculo diferencial" encuentra "Cálculo diferencial". En MySQL basta con la intercalación por defecto
+`utf8mb4_0900_ai_ci` (*ai* = sin tildes, *ci* = sin mayúsculas) y filtrar cada palabra con `icontains`.
+
 El backend debe aplicar las mismas reglas que `domain/rules.ts`; el front valida para dar
 retroalimentación inmediata, no como garantía.
 

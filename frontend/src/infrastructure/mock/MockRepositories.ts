@@ -9,6 +9,7 @@ import type {
 } from '@/domain/types';
 import type { DataRepositories, SignInResult, SignUpInput } from '@/domain/ports';
 import { DomainError, canRespond, isInstitutionalEmail, overlaps, toDate, validatePostDraft, type PostDraft } from '@/domain/rules';
+import { matchesSearch } from '@/domain/search';
 import { decodeJwtPayload, type GoogleIdClaims } from '@/infrastructure/google/gis';
 import { DEMO_EMAIL, buildSeed, type MockDb } from './seed';
 
@@ -169,7 +170,6 @@ export function createMockRepositories(): DataRepositories {
     posts: {
       async list(filters: PostFilters = {}) {
         refreshExpired();
-        const text = filters.text?.trim().toLowerCase();
         const result = db.posts
           .filter((p) => (filters.authorId ? p.authorId === filters.authorId && p.status !== 'CANCELLED' : p.status === 'OPEN'))
           .map(viewPost)
@@ -178,7 +178,7 @@ export function createMockRepositories(): DataRepositories {
             (!filters.categoryId || p.category.id === filters.categoryId) &&
             (!filters.subjectId || p.subjectId === filters.subjectId) &&
             (!filters.modality || p.modality === filters.modality) &&
-            (!text || `${p.title} ${p.description} ${p.subject.name}`.toLowerCase().includes(text)))
+            matchesSearch(filters.text, p.title, p.description, p.subject.name, p.category.name, p.author.fullName))
           .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
         return delay(result);
       },
