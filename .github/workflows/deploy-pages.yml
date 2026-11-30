@@ -19,6 +19,9 @@ concurrency:
 
 jobs:
   build:
+    # Solo publica desde el fork de Camilo. En otros repositorios (p. ej. el original)
+    # el flujo se omite sin fallar; para activarlo allí, cambia el nombre del repositorio.
+    if: github.repository == 'CamiloG3/Inteligencia-Humana'
     runs-on: ubuntu-latest
     defaults:
       run:
